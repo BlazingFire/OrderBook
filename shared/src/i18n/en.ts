@@ -622,6 +622,7 @@ export const EN_MESSAGES = {
   'activity.party_list.imported': '{actor} imported {count} parties from {fileName}',
   'activity.party_list.exported': '{actor} exported {count} parties',
   'activity.party_list.erased': '{actor} deleted every party, new order and final order',
+  'activity.order_list.erased': '{actor} deleted every new order and final order',
   'activity.office_panel.created': '{actor} paired the office panel {name}',
   'activity.office_panel.updated': '{actor} updated the office panel {name}',
   'activity.lead.created': '{actor} created this order',
@@ -2202,6 +2203,14 @@ export const EN_MESSAGES = {
   'dataDelete.fresh.done':
     'Deleted. New orders: {pendingOrders}, final orders: {finalOrders}, parties: {parties}',
   'dataDelete.fresh.failed': 'Could not delete the data',
+  'dataDelete.orders.title': 'Delete all orders',
+  'dataDelete.orders.body':
+    'Deletes every new order and final order, for every user, every office panel and this Master. Parties, products, users, roles, settings and office panels stay exactly as they are.',
+  'dataDelete.orders.button': 'Delete all orders…',
+  'dataDelete.orders.nothing': 'There are no orders to delete.',
+  'dataDelete.orders.modalTitle': 'Delete all new and final orders?',
+  'dataDelete.orders.confirm': 'Delete all orders',
+  'dataDelete.orders.done': 'Deleted. New orders: {pendingOrders}, final orders: {finalOrders}',
   'dataDelete.chat.title': 'Delete all chat messages',
   'dataDelete.chat.body':
     'Deletes every message in every chat group and direct chat, tasks included, for everybody. The groups and who is in them stay.',
@@ -3280,6 +3289,8 @@ export const EN_MESSAGES = {
   'activityDetail.order.restored': '{actor} restored the final order {number} for {party}',
   'activityDetail.party_list.erased':
     '{actor} deleted every party ({parties}), new order ({pendingOrders}) and final order ({finalOrders})',
+  'activityDetail.order_list.erased':
+    '{actor} deleted every new order ({pendingOrders}) and final order ({finalOrders})',
   'activityDetail.setting.updated': '{actor} changed {label} from {from} to {to}',
   'settingValue.on': 'On',
   'settingValue.off': 'Off',
@@ -3300,6 +3311,7 @@ export const EN_MESSAGES = {
   'logs.entity.office_panel': 'Office panel',
   'logs.entity.option_list_item': 'List option',
   'logs.entity.order': 'Final order',
+  'logs.entity.order_list': 'Order list',
   'logs.entity.pairing_window': 'Pairing window',
   'logs.entity.party': 'Party',
   'logs.entity.party_access': 'Party access',

@@ -146,6 +146,7 @@ import type {
   FreshStartInput,
   FreshStartResult,
   FreshStartSummary,
+  OrdersClearResult,
   PartyDeletePreview,
 } from '@orderbook/shared';
 import { MASTER_KEY_TOKEN_HEADER, reportQueryParams } from '@orderbook/shared';
@@ -1158,6 +1159,7 @@ export const api = {
   freshStartSummary: () => request<FreshStartSummary>('/api/data-reset/summary'),
   freshStart: (input: FreshStartInput) =>
     post<FreshStartResult>('/api/data-reset/fresh-start', input),
+  clearOrders: (input: FreshStartInput) => post<OrdersClearResult>('/api/data-reset/orders', input),
   clearChat: (input: FreshStartInput) => post<ChatClearResult>('/api/data-reset/chat', input),
   clearPrintHistory: (input: FreshStartInput) =>
     post<PrintHistoryClearResult>('/api/data-reset/print-history', input),

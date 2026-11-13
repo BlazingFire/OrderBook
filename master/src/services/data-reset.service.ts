@@ -1,5 +1,7 @@
 /**
  * Start fresh — the Master's Delete data screen (`shared/src/domain/data-reset.ts`).
+ * Its sibling Delete all orders (`clearOrders`) runs the same order steps
+ * and keeps the parties.
  *
  * Erases every new order, final order and party of the company, for every
  * user and panel, while the Master keeps running: products, users, roles,
@@ -23,6 +25,7 @@ import {
   type PrintHistoryClearResult,
   type FreshStartResult,
   type FreshStartSummary,
+  type OrdersClearResult,
 } from '@orderbook/shared';
 
 import { assertAdminTier } from '../domain/access.js';
@@ -33,6 +36,7 @@ import { createLogger } from '../lib/logger.js';
 import { verifyPassword } from '../lib/password.js';
 import { panelLink } from '../realtime/panel-link.js';
 import * as activityLog from '../repositories/activity-log.repository.js';
+import type { TransactionContext } from '../repositories/transaction.js';
 import * as userRepo from '../repositories/user.repository.js';
 import { publishChange } from './change-bus.js';
 import { eraseAllMessages } from './chat.service.js';
@@ -96,6 +100,44 @@ export async function freshStartSummary(actor: ActorContext): Promise<FreshStart
 }
 
 /**
+ * Delete every new and final order of the tenant with everything that hangs
+ * off them, inside the caller's transaction (which has already locked the
+ * order tables). Shared by Start fresh and Delete all orders.
+ */
+async function eraseOrders(
+  trx: TransactionContext,
+  tenantId: string,
+): Promise<{ pendingOrders: number; finalOrders: number }> {
+  const scoped = (table: string) => trx(table).where({ tenant_id: tenantId });
+
+  const [pendingRow] = await scoped('leads')
+    .whereNull('converted_order_id')
+    .count<Array<{ count: string | number }>>('* as count');
+
+  await scoped('stock_reservations').delete();
+  await scoped('line_items').delete();
+  await scoped('timeline_entries').delete();
+  // A conflict about a record that no longer exists can never be resolved.
+  await scoped('sync_conflicts').whereIn('entity', ['lead', 'order']).delete();
+
+  // Leads and orders point at each other (`converted_order_id`, `lead_id`),
+  // so the cycle is broken before either goes.
+  await scoped('leads').update({ converted_order_id: null });
+  const finalOrders = await scoped('orders').delete();
+  const leads = await scoped('leads').delete();
+
+  // The connectors' links would otherwise name records that no longer exist.
+  await scoped('api_connector_links').whereIn('entity', ['lead', 'order']).delete();
+  // A bell entry that opens a deleted order opens nothing.
+  await scoped('user_notifications').whereRaw("link->>'kind' = 'lead'").delete();
+
+  return { pendingOrders: Math.min(Number(pendingRow?.count ?? 0), leads), finalOrders };
+}
+
+/** The order tables, held against writes for the length of a bulk delete. */
+const ORDER_TABLES = 'leads, orders, line_items, timeline_entries';
+
+/**
  * Delete every order and party. Children before parents, in one transaction
  * that holds the order and party tables against writes, so a lead saved from
  * a panel mid-wipe either lands before it (and goes) or after it (and is
@@ -110,42 +152,19 @@ export async function freshStart(input: FreshStartInput, actor: ActorContext): P
 
   const removed = await db().transaction(async (trx) => {
     // EXCLUSIVE: reads go on, every write to these waits for the commit.
-    await trx.raw(
-      'LOCK TABLE parties, leads, orders, line_items, timeline_entries, party_product_variants, party_access IN EXCLUSIVE MODE',
-    );
+    await trx.raw(`LOCK TABLE parties, ${ORDER_TABLES}, party_product_variants, party_access IN EXCLUSIVE MODE`);
 
     const scoped = (table: string) => trx(table).where({ tenant_id: tenantId });
 
-    const [pendingRow] = await scoped('leads')
-      .whereNull('converted_order_id')
-      .count<Array<{ count: string | number }>>('* as count');
+    const orders = await eraseOrders(trx, tenantId);
 
-    await scoped('stock_reservations').delete();
-    await scoped('line_items').delete();
-    await scoped('timeline_entries').delete();
-    // A conflict about a record that no longer exists can never be resolved.
-    await scoped('sync_conflicts').whereIn('entity', ['lead', 'order', 'party', 'party_variant']).delete();
-
-    // Leads and orders point at each other (`converted_order_id`, `lead_id`),
-    // so the cycle is broken before either goes.
-    await scoped('leads').update({ converted_order_id: null });
-    const finalOrders = await scoped('orders').delete();
-    const leads = await scoped('leads').delete();
-
+    await scoped('sync_conflicts').whereIn('entity', ['party', 'party_variant']).delete();
     await scoped('party_product_variants').delete();
     await scoped('party_access').delete();
     const parties = await scoped('parties').delete();
+    await scoped('api_connector_links').where({ entity: 'party' }).delete();
 
-    // The connectors' links would otherwise name records that no longer exist.
-    await scoped('api_connector_links').whereIn('entity', ['party', 'lead', 'order']).delete();
-    // A bell entry that opens a deleted order opens nothing.
-    await scoped('user_notifications').whereRaw("link->>'kind' = 'lead'").delete();
-
-    const counts = {
-      pendingOrders: Math.min(Number(pendingRow?.count ?? 0), leads),
-      finalOrders,
-      parties,
-    };
+    const counts = { ...orders, parties };
 
     await activityLog.recordActivity(
       {
@@ -175,6 +194,49 @@ export async function freshStart(input: FreshStartInput, actor: ActorContext): P
   // not see parties is not sent that event, so every panel is re-snapshotted
   // as well.
   publishChange({ entity: 'party_bulk', action: 'deleted', id: tenantId, payload: { ...removed } });
+  panelLink()?.resnapshotAll?.();
+
+  return { ok: true, removed };
+}
+
+/**
+ * Delete every new and final order and keep the parties. One transaction that
+ * holds the order tables against writes, so a lead saved from a panel mid-wipe
+ * either lands before it (and goes) or after it (and stays) — never half.
+ */
+export async function clearOrders(input: DataDeleteConfirmInput, actor: ActorContext): Promise<OrdersClearResult> {
+  assertMayReset(actor);
+  await assertConfirmed(input, actor);
+
+  const tenantId = actor.tenantId;
+
+  const removed = await db().transaction(async (trx) => {
+    await trx.raw(`LOCK TABLE ${ORDER_TABLES} IN EXCLUSIVE MODE`);
+    const counts = await eraseOrders(trx, tenantId);
+    await activityLog.recordActivity(
+      {
+        tenantId,
+        entityType: 'order_list',
+        entityId: tenantId,
+        action: 'erased',
+        actorType: actor.actorType,
+        actorId: actor.actorId,
+        details: { ...counts },
+      },
+      actor,
+      trx,
+    );
+    return counts;
+  });
+
+  log.warn(
+    `Deleted all orders: ${removed.pendingOrders} new and ${removed.finalOrders} final ` +
+      `(by ${actor.actorName ?? actor.actorId ?? 'unknown'})`,
+  );
+
+  // As Start fresh: every Master screen reads again and every panel takes a
+  // fresh snapshot, so no panel keeps showing an order that is gone.
+  publishChange({ entity: 'party_bulk', action: 'deleted', id: tenantId, payload: { ...removed, parties: 0 } });
   panelLink()?.resnapshotAll?.();
 
   return { ok: true, removed };

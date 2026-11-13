@@ -104,6 +104,64 @@ describe.skipIf(!canRunIntegrationTests)('Delete data (integration)', () => {
     });
   });
 
+  describe('Delete all orders', () => {
+    it('deletes every new and final order and keeps the parties and products', async () => {
+      const userId = await createServerMasterUser('wiper', 'wiper-pass-1');
+      const admin = await testActor({ userId, actorId: userId });
+      const first = await seedPartyWithOrders('Sharma Tiles', 'B-1');
+      await seedPartyWithOrders('Gupta Sanitary', 'B-2');
+      // A binned order goes too.
+      await leadService.deleteLead(first.pendingId, actor);
+
+      const result = await dataResetService.clearOrders({ confirmPassword: 'wiper-pass-1', confirmText: 'DELETE' }, admin);
+      expect(result.removed).toEqual({ pendingOrders: 2, finalOrders: 2 });
+
+      for (const table of ['leads', 'orders', 'line_items', 'timeline_entries']) {
+        const [row] = await db()(table).count<Array<{ count: string }>>('* as count');
+        expect(Number(row?.count), table).toBe(0);
+      }
+      const after = await dataResetService.freshStartSummary(admin);
+      expect(after).toMatchObject({ pendingOrders: 0, finalOrders: 0, parties: 2, products: 2 });
+
+      const trail = await db()('activity_log').where({ entity_type: 'order_list', action: 'erased' });
+      expect(trail).toHaveLength(1);
+
+      // The kept party takes a new order as before.
+      const product = await catalogService.createProduct(
+        { name: 'Basin B-3', categoryName: 'Basins', variants: [{ code: 'B-3' }] },
+        actor,
+      );
+      const lead = await leadService.createLead(
+        {
+          partyId: first.party.id,
+          items: [{ productId: product.id, variantId: product.variants[0]!.id, quantity: 1, packaging: 'Box' }],
+        },
+        actor,
+      );
+      expect(lead.id).toBeTruthy();
+    });
+
+    it('refuses a wrong password, a wrong word or a user below the admin tier, and deletes nothing', async () => {
+      const userId = await createServerMasterUser('wiper', 'wiper-pass-1');
+      const admin = await testActor({ userId, actorId: userId });
+      await seedPartyWithOrders('Sharma Tiles', 'B-1');
+
+      await expect(
+        dataResetService.clearOrders({ confirmPassword: 'nope', confirmText: 'DELETE' }, admin),
+      ).rejects.toMatchObject({ messageKey: 'validation.dataReset.passwordIncorrect' });
+      await expect(
+        dataResetService.clearOrders({ confirmPassword: 'wiper-pass-1', confirmText: 'delete' }, admin),
+      ).rejects.toMatchObject({ messageKey: 'validation.dataReset.confirmText' });
+      const office = await actorWith(['settings.manage']);
+      await expect(
+        dataResetService.clearOrders({ confirmPassword: 'wiper-pass-1', confirmText: 'DELETE' }, office),
+      ).rejects.toMatchObject({ code: 'forbidden' });
+
+      const [row] = await db()('leads').count<Array<{ count: string }>>('* as count');
+      expect(Number(row?.count)).toBe(2);
+    });
+  });
+
   describe('chat and print room', () => {
     async function seedChatAndPrint(userId: string, tenantId: string) {
       const [room] = await db()('chat_rooms')

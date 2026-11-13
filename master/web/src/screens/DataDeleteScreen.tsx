@@ -3,7 +3,8 @@
  *
  * **Start fresh** deletes every new order, final order and party — every
  * user's, every panel's and this Master's — and keeps products, users, roles,
- * settings and panels. **Delete all chat messages** empties every chat and keeps
+ * settings and panels. **Delete all orders** deletes every new and final order
+ * and keeps the parties. **Delete all chat messages** empties every chat and keeps
  * the groups; **Clear print room history** deletes printed and cancelled jobs and
  * keeps the waiting ones. Each says what goes and what stays, and its dialog asks
  * for the person's password and the typed word before the Master does it.
@@ -57,7 +58,7 @@ interface Props {
 }
 
 /** Which bulk delete's dialog is open. */
-type BulkTool = 'fresh' | 'chat' | 'print';
+type BulkTool = 'fresh' | 'orders' | 'chat' | 'print';
 
 export function DataDeleteScreen({ revision, permissions }: Props) {
   const toast = useToast();
@@ -110,6 +111,18 @@ export function DataDeleteScreen({ revision, permissions }: Props) {
     setSearchNonce((count) => count + 1);
     void load();
   }
+
+  const noOrders = summary !== null && summary.pendingOrders + summary.finalOrders === 0;
+
+  const removesOrdersOnly = summary ? (
+    <CountList
+      heading={t('dataDelete.fresh.removes')}
+      lines={[
+        t('dataDelete.count.pendingOrders', { count: summary.pendingOrders }),
+        t('dataDelete.count.finalOrders', { count: summary.finalOrders }),
+      ]}
+    />
+  ) : null;
 
   const removesOrders = summary ? (
     <CountList
@@ -212,6 +225,37 @@ export function DataDeleteScreen({ revision, permissions }: Props) {
       </Card>
 
       <Card>
+        <Section title={t('dataDelete.orders.title')}>
+          <p className="ob-body" style={{ margin: 0 }}>
+            {t('dataDelete.orders.body')}
+          </p>
+          {summary && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--s-8)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--s-16)' }}>
+                {removesOrdersOnly}
+                <CountList
+                  heading={t('dataDelete.fresh.keeps')}
+                  lines={[
+                    t('dataDelete.count.parties', { count: summary.parties }),
+                    t('dataDelete.count.products', { count: summary.products }),
+                    t('dataDelete.count.users', { count: summary.users }),
+                    t('dataDelete.keeps.rest'),
+                  ]}
+                />
+              </div>
+              <span className="ob-small">{t('dataDelete.binNote')}</span>
+            </div>
+          )}
+          <ToolButton
+            label={t('dataDelete.orders.button')}
+            nothing={noOrders ? t('dataDelete.orders.nothing') : null}
+            disabled={summary === null}
+            onClick={() => setTool('orders')}
+          />
+        </Section>
+      </Card>
+
+      <Card>
         <Section title={t('dataDelete.fresh.title')}>
           <p className="ob-body" style={{ margin: 0 }}>
             {t('dataDelete.fresh.body')}
@@ -256,6 +300,23 @@ export function DataDeleteScreen({ revision, permissions }: Props) {
             onDone={finished}
           >
             {removesOrders}
+            <p className="ob-small" style={{ margin: 0 }}>
+              {t('dataDelete.fresh.panelsNote')}
+            </p>
+          </BulkDeleteDialog>
+          <BulkDeleteDialog
+            open={tool === 'orders'}
+            title={t('dataDelete.orders.modalTitle')}
+            warning={t('dataDelete.fresh.warning')}
+            confirmLabel={t('dataDelete.orders.confirm')}
+            onClose={() => setTool(null)}
+            run={async (input) => {
+              const result = await api.clearOrders(input);
+              return t('dataDelete.orders.done', { ...result.removed });
+            }}
+            onDone={finished}
+          >
+            {removesOrdersOnly}
             <p className="ob-small" style={{ margin: 0 }}>
               {t('dataDelete.fresh.panelsNote')}
             </p>

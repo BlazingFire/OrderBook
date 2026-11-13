@@ -222,6 +222,13 @@ tables with that project's layout and keep the rules in §1–§6 unchanged.*
 Newest first. Each entry records what an agent changed on the repo and what
 was verified, so the next agent can trust the state without re-auditing.
 
+### 2026-11-13 - Delete all orders tool on the Delete data screen (Claude Opus 5.5 via Claude Code, main, source touched, uncommitted)
+
+- **What changed:** new **Delete all orders** card and dialog on the Master's Delete data screen. It hard-deletes every new (pending) and final order, binned ones included, with their line items, timeline, reservations, sync conflicts, connector links and order bell entries. Parties (with their variants and access), products, users and settings stay. Gated like Start fresh: admin tier plus `settings.manage`, then the person's password and `DELETE`. `POST /api/data-reset/orders` → `data-reset.service.ts#clearOrders`; Start fresh now reuses the same `eraseOrders` step. It writes one `order_list.erased` activity row, then sends `party_bulk` and `resnapshotAll` so every panel drops the orders.
+- **Files:** `shared/src/domain/data-reset.ts`, `shared/src/i18n/en.ts`, `master/src/services/data-reset.service.ts`, `master/src/http/routes/data-reset.routes.ts`, `master/web/src/api.ts`, `master/web/src/screens/DataDeleteScreen.tsx`, `master/tests/data-delete.integration.test.ts` (two new cases).
+- **Docs:** `docs/STRUCTURE.md`.
+- **Not verified:** `npm run verify` was not run, because Node is not installed on the machine this was written on. Run it (with PostgreSQL available, so `data-delete.integration.test.ts` really runs) before release.
+
 ### 2026-11-06 - Data safety fixes and version 1.5.8 (Claude, branch fix/157-gate, source touched, uncommitted)
 
 - **What changed:** interrupted-restore marker and boot resume; bell warnings for stale backups and low disk (`data-safety-watch.ts`); durable writes on both panels; new secret files private (`private-path.ts`); the end of `postgres.log` on a failed start; version 1.5.8.

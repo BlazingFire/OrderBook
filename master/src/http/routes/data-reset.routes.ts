@@ -47,6 +47,15 @@ dataResetRoutes.post(
 );
 
 dataResetRoutes.post(
+  '/orders',
+  needs('settings.manage'),
+  asyncHandler(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await dataResetService.clearOrders(confirmation(req.body), actorFromRequest(req)));
+  }),
+);
+
+dataResetRoutes.post(
   '/chat',
   needs('settings.manage'),
   asyncHandler(async (req, res) => {

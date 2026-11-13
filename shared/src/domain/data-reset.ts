@@ -8,6 +8,11 @@
  * a hard delete — nothing goes to the Recycle Bin — so the server asks for the
  * person's own password and the typed word `FRESH_START_CONFIRMATION`.
  *
+ * **Delete all orders** erases every new order and final order, for every user
+ * and panel, and keeps the parties (with their product variants and access),
+ * products and everything Start fresh keeps. A hard delete, confirmed the same
+ * way.
+ *
  * **Delete all chat messages** empties every chat group and direct chat but
  * keeps the groups and who is in them; **Clear print room history** deletes the
  * printed and cancelled Printroom jobs and keeps the ones still waiting. Both
@@ -60,6 +65,15 @@ export interface ChatClearResult {
 export interface PrintHistoryClearResult {
   ok: true;
   removed: { jobs: number };
+}
+
+/** Delete all orders: new and final orders go, parties stay. */
+export interface OrdersClearResult {
+  ok: true;
+  removed: {
+    pendingOrders: number;
+    finalOrders: number;
+  };
 }
 
 export interface FreshStartResult {
