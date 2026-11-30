@@ -25,6 +25,10 @@ export function noteSheetProps(document: NoteDocument, kind: NoteKind, printedAt
     header: document.header,
     party: document.party,
     partyName: document.partyName,
+    // Frozen with the job like everything else here; leaving these out printed a printroom sheet
+    // with no dealer line and an empty Supervisor line while the panels' own notes showed both.
+    dealerCode: document.dealerCode ?? undefined,
+    createdByName: document.createdByName ?? undefined,
     gradeSize: document.gradeSize,
     vehicleNumber: document.vehicleNumber ?? '',
     notes: document.notes ?? null,

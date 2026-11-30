@@ -222,6 +222,15 @@ tables with that project's layout and keep the rules in §1–§6 unchanged.*
 Newest first. Each entry records what an agent changed on the repo and what
 was verified, so the next agent can trust the state without re-auditing.
 
+### 2026-11-30 - 1.5.13: printroom sheets print the Supervisor name (Claude Code, branch main)
+
+- **Ask (owner):** a customer's dispatch notes sent to the printroom printed an empty Supervisor line, while notes printed or saved as PDF from a panel showed the name. "Yes, fix it", then "Fix and release 1.5.13".
+- **Cause:** the printroom draws a job through `noteSheetProps` (`ui/src/NoteDocumentPortal.tsx`), which copied the frozen `NoteDocument` field by field and never passed `createdByName` or `dealerCode`, added in 1.5.10. The job itself held both (`print.service.ts` `sendJob`). Every printroom and print-station sheet was affected, whichever panel sent it.
+- **Change:** `noteSheetProps` passes both. Two tests in `ui/tests/order-note-print-details.test.ts` (props and rendered sheet); both fail without the fix.
+- **Verified:** `npm run verify` exit 0, 409 files / 5367 tests passed with the database suites running.
+- **Gate trap on this PC (new):** the bundled `node_modules/@embedded-postgres` `initdb`/`pg_ctl` now get "Permission denied" creating any folder, while `C:\Program Files\PostgreSQL\17\bin` works in the same folder. Gate recipe: fresh TEMP/TMP under `%LOCALAPPDATA%\Temp`, `ORDERBOOK_PG_BIN=C:\Program Files\PostgreSQL\17\bin`, own `ORDERBOOK_TEST_PG_PORT` (55433 is held by `wslrelay.exe`), run unsandboxed.
+- **Not verified:** no printroom was driven live; the fix is proven by the rendered-sheet test.
+
 ### 2026-11-24 - 1.5.12 released: audit fixes, section backup and restore (Claude Code, branch main)
 
 - **Ask (owner):** "fix all of these and release 1.5.12 and make sure that auto-backup and auto save work as it is in both panel. Product, Order and parties should have backup and restore button".

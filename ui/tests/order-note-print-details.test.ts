@@ -58,6 +58,27 @@ describe('the frozen sheet props', () => {
       noteSheetProps({ ...document, bold: true }, 'dispatch', new Date()).pages,
     );
   });
+
+  it('carries the creator to the Supervisor line and the dealer code to the header', async () => {
+    const { noteDocument } = await import('@orderbook/shared');
+    const { noteSheetProps } = await import('../src/NoteDocumentPortal.js');
+    const order = { partyName: 'P', notes: null, items: [], totalWeightKg: 0, createdByName: 'Riya Shah', dealerCode: 'D-7' } as never;
+    const props = noteSheetProps(noteDocument(order, 'order', null, null), 'dispatch', new Date());
+    expect(props.createdByName).toBe('Riya Shah');
+    expect(props.dealerCode).toBe('D-7');
+  });
+
+  it('draws the creator on the printroom sheet itself', async () => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { noteDocument } = await import('@orderbook/shared');
+    const { NoteDocumentSheets } = await import('../src/NoteDocumentPortal.js');
+    const order = { partyName: 'P', notes: null, items: [], totalWeightKg: 0, createdByName: 'Riya Shah' } as never;
+    const html = renderToStaticMarkup(
+      createElement(NoteDocumentSheets, { document: noteDocument(order, 'order', null, null), kind: 'dispatch', printedAt: new Date() }),
+    );
+    expect(html).toContain('Riya Shah');
+  });
 });
 
 describe('the note quantity unit', () => {
