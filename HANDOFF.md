@@ -52,6 +52,62 @@ written before the code and several of their stated facts did not survive
 contact with the tree — check a design's claim against the code before acting
 on it.
 
+## Variant system removed: sub product carries code, colours, print side (2026-11-16/17, MERGED to main)
+
+**State:** `main` carries it as merge `649a86d8` (the two commits `4a060c39` +
+`f5f319a2` on `remove-variant-system`), pushed; `origin/main` matches. The
+branch is still on disk and on `origin`, safe to delete once the owner says so.
+Gate green on the merged tree. Completed in Command Code from the pickup brief
+`docs/ai-handoffs/variant-removal.md`, now deleted; what is durable is here and
+in `docs/AI_COLLABORATION.md`'s 2026-11-17 entries (files touched, traps).
+
+**The decision (owner, 2026-11-16):** no variants anywhere. A sub product is
+picked after its Product, offers its own list of colours (dropdown at entry
+where it offers several), and sets its own print side — Left, Right, or
+**Default**, which keeps the old numeric-name rule. Terms are in
+`GLOSSARY.md`. This supersedes the variant half of catalogue v2 §2; brand →
+product → sub product stands.
+
+**Landed:** shared types and rules (`printSideOf`, `resolveLineColour` in
+`colour-rule.ts`), protocol **13**, additive migration
+`20261116000000_sub_product_code_colours_print_side` (backfill from variants;
+`product_variants` left dormant; every current sub product on Default),
+Master repositories/services/sync/conflict restore, catalogue file + parser +
+seed on `Colours | Print side` columns, Office snapshot/pick, dead Rust sheet
+importer deleted, both panels' forms, lists and lead entry. **The Print side
+cell of the sub-product list is a three-segment control** (the kit's
+`Segmented`, filling its cell — `ui/src/printSide.ts` holds the one set of
+labels), not a dropdown: one click picks a side, and the form and drawer
+already used the same control. Legacy panels' queued `variants` payloads
+convert at the catalog service and the offline merge; a bogus legacy
+`variantId` on a line is dropped, never stored.
+
+**Gate (2026-11-17, this machine):** `npm run lint` 0, `npm run typecheck` 0
+(every workspace, both test tsconfigs, both Electron shells), `npm run build` 0,
+`npm run test` exit 0: **402 files passed + 1 skipped** (the Windows-only
+`release-workflow`), **5294 tests passed + 17 skipped**, **113 integration
+suites ran on PostgreSQL 17** (not skipped). Fixes on the way: a line search's
+subtitle now names the line's own `colour` (it read only `variant_label`), and
+the order record's dead "Variant" column is gone from both panels. Docs pass:
+`docs/catalogue/CATALOGUE_MODEL.md`, `docs/schema/02-parties-and-products.md`,
+`docs/schema/03-leads-orders-inventory.md`, `docs/schema/00-overview.md`,
+`docs/STRUCTURE.md`.
+
+**Merging:** done. `main` is `649a86d8`, merged with `--no-ff` from
+`remove-variant-system` and pushed. Deleting the branch (locally and on
+`origin`) is the owner's call, not done here.
+
+**Traps:** the migration has already run on this machine's dev database (boot
+log 2026-11-17) — its products carry the new columns; do not "fix" that by
+resetting. `products.code` now sits beside `product_categories.code`: qualify
+`code` in joins. Lines taken before this change have `print_side` NULL and
+resolve by name when printed — that is the design, not missing data. A test
+cluster left by an interrupted run keeps its own `option_lists` rows as
+"seeded", so every suite seeding `stock.colour` fails on
+`error.conflict.optionValueTaken`: delete `%TEMP%\orderbook-test-pg`. Do not
+run a PowerShell `Get-Content|Set-Content` round trip over a source file — it
+double-encodes every non-ASCII character (`—` → `â€”`).
+
 ## Data safety and version 1.5.8 (2026-11-06)
 
 **State:** committed as `37e4ad63` on `fix/157-gate` (worktree `C:\Users\Z\Desktop\OrderBook-r157`), on top of `main` `86f49c2e`.
@@ -606,7 +662,7 @@ skipped), `smoke:legacy` 0. Panel protocol **10** (notice commands, `product:liv
 | U1 | the new A4 Filling/Dispatch note design | Built by the "Note and dispatch format update" session, fixed by D7. Matches the design's page counts (2/5/12); coded grid 3/7 columns; no orphan last page; Inter + IBM Plex Mono bundled; "box"; coded group headers kept and no colour in coded cells (owner). |
 | U3 | colours in the pending-order Enter flow | The colour list opens with the first colour ready (Enter, Enter); Enter reopens it after Escape; the hint fits. |
 | U4, U5 | a notice board and its own management menu | Tables `notices`, `notice_audiences`, `notice_reads` (migration `20261014000000_notice_board`); `notices.view` (every role, and new roles by default) and `notices.manage` (admin); both panels have board, badge, Dashboard and Basic Home cards, management, Alt+N/Alt+M; per-person offline reads. Audited by D6 and D10: F-N1..F-N6, NB1/NB2, D9-1 fixed. |
-| U6, U7 | photos of all products, from the catalogue | Products › Photo import (code or alias; `CODE_N` = photo N; skip/replace per slot). The 549 catalogue photos ship in `master/assets/catalogue/photos` and attach once on boot, only to sub products with no photo. Since 2026-10-09 (above) only once per install, after the printed catalogue was loaded: an update attaches nothing. |
+| U6, U7 | photos of all products, from the catalogue | ~~Products › Photo import~~ (menu removed 2026-11-19; the matching stays for the catalogue photos). The 549 catalogue photos ship in `master/assets/catalogue/photos` and attach once on boot, only to sub products with no photo. Since 2026-10-09 (above) only once per install, after the printed catalogue was loaded: an update attaches nothing. |
 | U8, U9, U13 | numeric models fixed; a "perfect" catalogue | Three readings reconciled. Migration `20261015000000_catalogue_corrections`: OPT 102…118 and 204 become numbers with the trap size in Size (old lines renamed too, owner); four concealed closets White-fixed; 14x14 NEW CORNER moves to Table Top as TTW-0016. Only rows still as shipped are changed, and nothing is deleted. |
 | U10 | no UI glitch, HD to 4K, 1080p first | Audited on both panels at 1280–3840 and 100–157 %; about 40 fixes; 4K starts at 150 % on new installs only. |
 | U11 | the OrderBook icon, not Electron's | The exe resource is stamped in afterPack (`tools/exe-icon.cjs`); 7-size .ico; installer and uninstaller. |

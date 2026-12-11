@@ -8,7 +8,7 @@
  * dispatch address, expected date, weight.
  */
 
-import type { Order, OrderListQuery, Paginated, PartyScopeFilter, StageCounts } from '@orderbook/shared';
+import type { NoteColumns, Order, OrderListQuery, Paginated, PartyScopeFilter, StageCounts } from '@orderbook/shared';
 import type { Knex } from 'knex';
 
 import { evaluateCompleteness } from '../domain/custom-fields.js';
@@ -40,6 +40,7 @@ function baseQuery(
     .join('parties as pa', 'pa.id', 'o.party_id')
     .join('pipeline_stages as st', 'st.id', 'o.stage_id')
     .leftJoin('users as ow', 'ow.id', 'o.owner_id')
+    .leftJoin('users as cr', 'cr.id', 'o.created_by_user_id')
     .leftJoin('leads as ld', 'ld.id', 'o.lead_id')
     .where('o.tenant_id', tenantId)
     .select(
@@ -48,6 +49,7 @@ function baseQuery(
       'st.name as stage_name',
       'st.sequence as stage_sequence',
       'ow.display_name as owner_name',
+      'cr.display_name as created_by_name',
       'ld.created_at as lead_created_at',
       'ld.po_number as po_number',
     );
@@ -184,6 +186,9 @@ export interface NewOrder {
   dispatchAddressLabel: string | null;
   expectedDispatchDate: string | null;
   notes: string | null;
+  noteColumns?: NoteColumns | null;
+  dealerCode?: string | null;
+  noteGradeSize?: number | null;
   customFields: Record<string, unknown>;
   sourcePanelId: string | null;
   createdByUserId: string | null;
@@ -210,6 +215,9 @@ export async function insertOrder(
     expected_dispatch_date: order.expectedDispatchDate,
     total_weight_kg: computeTotalWeightKg(lines),
     notes: order.notes,
+    note_columns: order.noteColumns ? JSON.stringify(order.noteColumns) : null,
+    dealer_code: order.dealerCode ?? null,
+    note_grade_size: order.noteGradeSize ?? null,
     custom_fields: JSON.stringify(order.customFields),
     source_panel_id: order.sourcePanelId,
     created_by_user_id: order.createdByUserId,

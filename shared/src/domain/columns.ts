@@ -37,6 +37,8 @@ export const JSON_COLUMNS = new Set([
   'custom_fields',
   // The Dispatch note saved tick boxes: stored as JSON, read back leniently.
   'note_columns',
+  // A sub product's offered colours: a JSON array of colour values.
+  'colours',
 ]);
 
 export const PARTY_COLUMNS = {
@@ -57,16 +59,18 @@ export const PARTY_COLUMNS = {
 /**
  * `categoryName` and `categoryCode` are deliberately absent: they are
  * conveniences the repository resolves to an id (a name creating the category
- * if it is new), never columns. `variants` is absent too — a child table,
- * replaced as a set by the repository, never merged field by field.
+ * if it is new), never columns.
  */
 export const PRODUCT_COLUMNS = {
   name: 'name',
   alias: 'alias',
   categoryId: 'category_id',
-  hasVariants: 'has_variants',
+  code: 'code',
+  weightKg: 'weight_kg',
   size: 'size',
-  multiColour: 'multi_colour',
+  colours: 'colours',
+  printSide: 'print_side',
+  defaultPackaging: 'default_packaging',
   sortOrder: 'sort_order',
   customFields: 'custom_fields',
 } as const satisfies Record<string, string>;
@@ -81,6 +85,8 @@ export const LEAD_COLUMNS = {
   notes: 'notes',
   customFields: 'custom_fields',
   noteColumns: 'note_columns',
+  dealerCode: 'dealer_code',
+  noteGradeSize: 'note_grade_size',
 } as const satisfies Record<string, string>;
 
 export const ORDER_COLUMNS = {
@@ -89,6 +95,8 @@ export const ORDER_COLUMNS = {
   totalWeightKgOverride: 'total_weight_kg_override',
   vehicleNumber: 'vehicle_number',
   noteColumns: 'note_columns',
+  dealerCode: 'dealer_code',
+  noteGradeSize: 'note_grade_size',
   notes: 'notes',
   customFields: 'custom_fields',
 } as const satisfies Record<string, string>;

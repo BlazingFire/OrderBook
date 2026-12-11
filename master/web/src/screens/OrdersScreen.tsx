@@ -28,6 +28,7 @@ import type {
 } from '@orderbook/shared';
 
 import { ApiError, api, desktopBridge } from '../api';
+import { SectionBackup } from '../components/SectionBackup';
 import { presenceChannel } from '../presence';
 import { orderRecordTransport } from '../transports';
 import {
@@ -82,6 +83,8 @@ interface Props {
   onStageChange: (stageId: string | null) => void;
   /** notes.defaultBold, already coalesced by the shell. */
   defaultBold?: boolean;
+  /** notes.gradeSize, already coalesced by the shell. */
+  defaultGradeSize?: number;
   /** The order showing as a sub-screen, held by the shell so a search hit can open one. */
   openId: string | null;
   onOpenId: (id: string | null) => void;
@@ -120,6 +123,7 @@ export function OrdersScreen({
   stageId: stageFilter,
   onStageChange,
   defaultBold,
+  defaultGradeSize,
   openId,
   onOpenId,
   onOpenLead,
@@ -330,6 +334,7 @@ export function OrdersScreen({
         <FilterDivider />
         <span style={{ flex: 1 }} />
         <span className="ob-small">{t('orders.filter.note')}</span>
+        <SectionBackup section="orders" permissions={permissions} />
           </>
         )}
       </>
@@ -511,6 +516,14 @@ export function OrdersScreen({
           patchOrder(await api.updateOrder(openOrder.id, { vehicleNumber }));
         }}
         defaultBold={defaultBold}
+        defaultGradeSize={defaultGradeSize}
+        onSaveNoteSettings={
+          canEdit && !openOrder.dispatchedAt
+            ? async (settings) => {
+                patchOrder(await api.updateOrder(openOrder.id, settings));
+              }
+            : undefined
+        }
         onSaveNoteColumns={
           canEdit && !openOrder.dispatchedAt
             ? async (noteColumns) => {

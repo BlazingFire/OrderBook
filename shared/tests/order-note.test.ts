@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildOrderNote, cleanVehicleNumber, colourLabeller, clampNoteCopies, namedLabel, namedRowHeight, noteCellCaption, noteCodedRowHeight, noteDocument, noteHeader, noteNumber,
-  NOTE_LAYOUT, NOTE_MAX_COPIES, paginateOrderNote,
+  codeCellLines, codedRowHeight, gradeRank, NOTE_LAYOUT, NOTE_MAX_COPIES, noteCodeNameSize, paginateOrderNote,
 } from '../src/index.js';
 import type { Lead, LineItem, NoteKind, NotePage, Order, Party } from '../src/index.js';
 
@@ -22,7 +22,7 @@ function line(over: Partial<LineItem> = {}): LineItem {
     id: `l${seq}`, tenantId: 't', parentType: 'order', parentId: 'OD1',
     productId: `p${seq}`, variantId: `v${seq}`,
     productName: `Sub ${seq}`, categoryName: 'Duragres', categoryCode: 'DUR', brandName: null,
-    alias: null, code: null, variantLabel: 'Ivory', colour: null, size: '600x600', weightKg: 2,
+    alias: null, code: null, variantLabel: 'Ivory', colour: null, printSide: null, size: '600x600', weightKg: 2,
     packaging: 'Box', grade: 'Std', sequence: seq, fromPartyVariant: false, imagePath: null,
     notes: null, quantity: 3, lineWeightKg: 6, createdAt: '', updatedAt: '',
     ...over,
@@ -98,8 +98,19 @@ describe('buildOrderNote', () => {
     expect(model.named.map((l) => l.subProduct)).toEqual(['DAMRU']);
     expect(model.coded).toEqual([]);
   });
-  it('merges lines of one variant, colour, grade and packaging, and keeps different ones apart', () => {
-    const base = { variantId: 'v', productName: 'Rustic' };
+  it('splits by the print-side snapshot over the name rule, both ways', () => {
+    const model = buildOrderNote(orderOf([
+      line({ productName: '1111', printSide: 'left' }),
+      line({ productName: 'MAGENTA', printSide: 'right' }),
+      line({ productName: '7511' }),
+      line({ productName: 'Classic' }),
+    ]));
+    expect(model.named.map((l) => l.subProduct).sort()).toEqual(['1111', 'Classic']);
+    expect(model.coded.flatMap((g) => g.lines.map((l) => l.subProduct)).sort()).toEqual(['7511', 'MAGENTA']);
+  });
+
+  it('merges lines of one sub product, colour, grade and packaging, and keeps different ones apart', () => {
+    const base = { productId: 'p-shared', variantId: null, productName: 'Rustic' };
     const model = buildOrderNote(orderOf([
       line({ ...base, quantity: 2, lineWeightKg: 4 }),
       line({ ...base, quantity: 5, lineWeightKg: 10 }),
@@ -110,7 +121,7 @@ describe('buildOrderNote', () => {
   });
 
   it('gives a merged weight of null when any part has none', () => {
-    const base = { variantId: 'v', productName: 'Rustic' };
+    const base = { productId: 'p-shared', variantId: null, productName: 'Rustic' };
     const model = buildOrderNote(orderOf([
       line({ ...base, lineWeightKg: 4 }),
       line({ ...base, lineWeightKg: null }),
@@ -243,7 +254,7 @@ describe.each(['filling', 'dispatch'] as NoteKind[])('paginateOrderNote (%s)', (
     expect(rows.filter((r) => !r.labelled).flatMap((r) => r.lines)).toHaveLength(5);
   });
 
-  it('puts every size of one main product under one header, each code captioned with its size', () => {
+  it('puts every size of one main product under one header, with no size caption (owner, 2026-11-18)', () => {
     const items = [
       line({ productName: '7512', categoryName: 'Table Top Wash Basin', size: null }),
       line({ productName: '7513', categoryName: 'Table Top Wash Basin', size: null }),
@@ -253,9 +264,12 @@ describe.each(['filling', 'dispatch'] as NoteKind[])('paginateOrderNote (%s)', (
     const slots = paginateOrderNote(buildOrderNote(orderOf(items)), kind)[0]!.right.flat();
     expect(slots.flatMap((s) => (s.kind === 'header' ? [s.product] : []))).toEqual(['Table Top Wash Basin']);
     const rows = slots.flatMap((s) => (s.kind === 'row' ? [s] : []));
+    // No size is printed over the codes any more, which is the whole point of
+    // the change. The rows now sort by code within the product, because the
+    // size is no longer part of the sort key (`compareLines`).
     expect(rows.every((r) => !r.labelled && r.sized)).toBe(true);
     expect(rows.flatMap((r) => r.lines.map((l) => [l.subProduct, noteCellCaption(r, l)]))).toEqual([
-      ['7512', '—'], ['7513', '—'], ['7505', '17X11'], ['7507', '17X13'],
+      ['7505', null], ['7507', null], ['7512', null], ['7513', null],
     ]);
     expect(rows.map(noteCodedRowHeight)).toEqual(rows.map(() => NOTE_LAYOUT.rowCodedLabelled));
   });
@@ -293,28 +307,29 @@ describe.each(['filling', 'dispatch'] as NoteKind[])('paginateOrderNote (%s)', (
 });
 
 describe('the last page', () => {
-  it('is never a one-to-five-line orphan: a page before it is cut early enough to leave a fair share', () => {
+  it('prints every line exactly once, however the pages fall', () => {
     for (const [named, coded] of [...PRESETS, [0, 120], [0, 125], [0, 250], [0, 380], [30, 200], [28, 54], [26, 480]] as Array<[number, number]>) {
       for (const kind of ['filling', 'dispatch'] as const) {
         const pages = paginateOrderNote(buildOrderNote(orderWith(named, coded)), kind);
-        const tail = pages.at(-1)!.leftCount + pages.at(-1)!.rightCount;
-        if (pages.length > 1) {
-          expect(tail, `${kind} ${named}+${coded}`).toBeGreaterThanOrEqual(12); // a fair share, not the constant under test
-        }
         expect(printed(pages)).toHaveLength(named + coded);
       }
     }
   });
 
-  it('sweeps every size from one to two pages without an orphan or a lost line', () => {
+  it('fills page one before anything moves on: it never holds fewer than a one-page note (owner, 2026-11-20)', () => {
+    // The early cut that kept 12 lines for the last page left half of page one blank; it is gone. Page one now
+    // carries at least what a note with its notes and signatures on the same page can.
+    // One product, so each added code only adds (two products would reshuffle their rows at every size).
+    const codes = (n: number) =>
+      orderOf(Array.from({ length: n }, (_, i) => line({ productName: String(100 + i), categoryName: 'Alpha', printSide: 'right' })));
+    let onePage = 0;
     for (let coded = 1; coded <= 330; coded += 1) {
-      const pages = paginateOrderNote(buildOrderNote(orderWith(0, coded)), 'dispatch');
-      if (pages.length > 1) {
-        const last = pages.at(-1)!;
-        expect(last.leftCount + last.rightCount, `coded ${coded}`).toBeGreaterThanOrEqual(Math.min(12, coded));
-      }
+      const pages = paginateOrderNote(buildOrderNote(codes(coded)), 'dispatch');
+      if (pages.length === 1) onePage = coded;
+      else expect(pages[0]!.rightCount, `coded ${coded}`).toBeGreaterThanOrEqual(onePage);
       expect(new Set(printed(pages)).size).toBe(coded);
     }
+    expect(onePage).toBeGreaterThan(0);
   });
 
   it('matches the design page counts for its three volumes (Short, Typical, Long) on this plain data', () => {
@@ -332,22 +347,25 @@ describe('the last page', () => {
 
 describe('named rows (design rule)', () => {
   it('use the design rule: label plus room for a brand chip over two lines is tall, branded or not', () => {
-    const fits = 2 * NOTE_LAYOUT.namedCharsPerLine - NOTE_LAYOUT.namedChipChars; // 49 characters
+    const fits = 2 * NOTE_LAYOUT.namedCharsPerLine - NOTE_LAYOUT.namedChipChars; // 37 characters
     const make = (n: number, brandName: string | null) =>
       buildOrderNote(orderOf([line({ productName: 'A'.repeat(n), size: null, brandName })])).named[0]!;
     expect(namedRowHeight(make(fits, null))).toBe(NOTE_LAYOUT.rowNamed);
     expect(namedRowHeight(make(fits + 1, null))).toBe(NOTE_LAYOUT.rowNamedTall);
     expect(namedRowHeight(make(fits, 'Cera'))).toBe(NOTE_LAYOUT.rowNamed);
-    expect(NOTE_LAYOUT.namedCharsPerLine).toBe(26);
+    // 20, not 26, since the halves split 50/50 (owner, 2026-11-20): the label column lost about a quarter.
+    expect(NOTE_LAYOUT.namedCharsPerLine).toBe(20);
   });
 
-  it('print the sub product with its size unless the name carries it, and grow tall for a three-line label', () => {
+  it('prints the sub product alone — the size came off the sheet — and grows tall for a three-line label', () => {
     const [short, sized, long] = buildOrderNote(orderOf([
       line({ productName: 'Rustic', size: '600x600' }),
       line({ productName: 'Rustic 600x600 Gloss', size: '600x600' }),
       line({ productName: 'Wash basin with full pedestal and rimless overflow', size: '24"', brandName: 'Cera' }),
     ])).named.sort((a, b) => a.subProduct.length - b.subProduct.length);
-    expect(namedLabel(short!)).toBe('Rustic 600x600');
+    // The size no longer rides behind the name (owner, 2026-11-18): it wrapped
+    // the row and shifted the columns beside it.
+    expect(namedLabel(short!)).toBe('Rustic');
     expect(namedLabel(sized!)).toBe('Rustic 600x600 Gloss');
     expect(namedRowHeight(short!)).toBe(NOTE_LAYOUT.rowNamed);
     expect(namedRowHeight(long!)).toBe(NOTE_LAYOUT.rowNamedTall);
@@ -385,6 +403,37 @@ describe('a lead as the source of a note', () => {
     const doc = noteDocument(lead, 'lead', party, null);
     expect(doc.party).toEqual({ partyCode: 'P0042', city: 'Morbi', phone: '9876543210', gstNumber: '24ABCDE1234F1Z5' });
     expect(noteDocument(lead, 'lead', null, null).party).toBeNull();
+  });
+
+  /*
+   * The dealer code, the grade's size and the creator's name (owner, 2026-11-18).
+   * Each has an override on the order that must beat the company/party answer,
+   * and each must fall back to what the sheet printed before when absent —
+   * otherwise an upgraded installation's notes would change on their own.
+   */
+  it('prints the party code as the dealer until this order overrides it', () => {
+    expect(noteDocument(lead, 'lead', party, null).dealerCode).toBe('P0042');
+    expect(noteDocument({ ...lead, dealerCode: 'P9999' }, 'lead', party, null).dealerCode).toBe('P9999');
+    // A note whose party could not be read, and an order with nothing stored.
+    expect(noteDocument(lead, 'lead', null, null, undefined, undefined, undefined).dealerCode).toBeNull();
+  });
+
+  it("takes the grade's size from the order, else the company's, else the sheet's own", () => {
+    // Absent everywhere: undefined, which the sheet reads as its built-in size.
+    expect(noteDocument(lead, 'lead', party, null).gradeSize).toBeUndefined();
+    // The company setting alone.
+    expect(noteDocument(lead, 'lead', party, null, undefined, undefined, 12).gradeSize).toBe(12);
+    // The order's own wins over the company's.
+    expect(
+      noteDocument({ ...lead, noteGradeSize: 16 }, 'lead', party, null, undefined, undefined, 12).gradeSize,
+    ).toBe(16);
+  });
+
+  it('carries the creator for the foot of the sheet, and nothing when unknown', () => {
+    expect(noteDocument(lead, 'lead', party, null).createdByName).toBeNull();
+    expect(
+      noteDocument({ ...lead, createdByName: 'Riya Shah' }, 'lead', party, null).createdByName,
+    ).toBe('Riya Shah');
   });
 
   it('freezes bold with the document: absent reads as bold, printroom honours false (15x)', () => {
@@ -445,5 +494,116 @@ describe('cleanVehicleNumber', () => {
     expect(cleanVehicleNumber('gj 03  ab.1234')).toBe('GJ 03 AB1234');
     expect(cleanVehicleNumber('gj-03 ab/1234')).toBe('GJ-03 AB1234');
     expect(cleanVehicleNumber('')).toBe('');
+  });
+});
+
+describe('coded rows hold their whole names (owner, 2026-11-20: no cut names)', () => {
+  const coded = (productName: string, colour: string | null = 'WHITE') =>
+    buildOrderNote(orderOf([line({ productName, colour, variantLabel: null, categoryName: 'One Piece Toilet', printSide: 'right' })]))
+      .coded[0]!.lines[0]!;
+  const cell = NOTE_LAYOUT.codeCell;
+
+  it('prints a long name smaller, and keeps a short one at 14 px', () => {
+    expect(noteCodeNameSize('101')).toBe(14);
+    expect(noteCodeNameSize('2501 PADESTAL ONLY')).toBe(NOTE_LAYOUT.codeNameSmall);
+  });
+
+  it('plans a row taller when a name wraps past two lines, and never shorter than the floor', () => {
+    const short = coded('101');
+    const long = coded('2501 PADESTAL ONLY WITH FULL PEDESTAL');
+    expect(codeCellLines(short, 'dispatch', cell)).toBe(1);
+    expect(codeCellLines(long, 'dispatch', cell)).toBeGreaterThan(2);
+    expect(codedRowHeight([short], false, 'dispatch', cell, 9)).toBe(NOTE_LAYOUT.rowCoded);
+    const tall = codedRowHeight([short, long], false, 'dispatch', cell, 9);
+    expect(tall).toBe(NOTE_LAYOUT.rowCoded + (codeCellLines(long, 'dispatch', cell) - 2) * NOTE_LAYOUT.codeLine);
+  });
+
+  it('breaks a single word wider than the cell rather than letting it overflow', () => {
+    expect(codeCellLines(coded('X'.repeat(40), null), 'dispatch', cell)).toBeGreaterThan(2);
+  });
+
+  it('adds room for a grade set large, and none at the default size', () => {
+    const short = coded('101');
+    expect(codedRowHeight([short], false, 'dispatch', cell, 9)).toBe(NOTE_LAYOUT.rowCoded);
+    expect(codedRowHeight([short], false, 'dispatch', cell, 20)).toBeGreaterThan(NOTE_LAYOUT.rowCoded);
+  });
+
+  it('prints every row at the height it was planned, and the page keeps them inside the sheet', () => {
+    const items = Array.from({ length: 300 }, (_, i) =>
+      line({ productName: `${100 + i} NEATWARE SPANISIA ${i}`, categoryName: 'One Piece Toilet', colour: 'WHITE', variantLabel: null, printSide: 'right' }));
+    const pages = paginateOrderNote(buildOrderNote(orderOf(items)), 'dispatch', { gradeSize: 20 });
+    const rows = pages.flatMap((page) => page.right.flat()).filter((slot) => slot.kind === 'row');
+    expect(rows.flatMap((row) => row.lines).length).toBe(300);
+    for (const row of rows) expect(noteCodedRowHeight(row)).toBeGreaterThan(NOTE_LAYOUT.rowCoded);
+    // More pages than a short-named order of the same size: the room came from the page count, not the sheet's foot.
+    const plain = paginateOrderNote(buildOrderNote(orderOf(items.map((item, i) => ({ ...item, productName: String(100 + i) })))), 'dispatch');
+    expect(pages.length).toBeGreaterThan(plain.length);
+  });
+});
+
+describe('lines sort by grade (owner, 2026-11-20)', () => {
+  const GRADES = ['UT', 'S.UT', 'REJ', 'FOURTH', 'BHANGAR'];
+
+  it('ranks a grade by its place in the list, ignoring case and spaces; unlisted and blank go last', () => {
+    expect(gradeRank('UT', GRADES)).toBe(0);
+    expect(gradeRank(' s.ut ', GRADES)).toBe(1);
+    expect(gradeRank('BHANGAR', GRADES)).toBe(4);
+    expect(gradeRank('Premium', GRADES)).toBe(5);
+    expect(gradeRank(null, GRADES)).toBe(5);
+  });
+
+  it('lists every UT line first on the named half, then S.UT, REJ, FOURTH, each grade in name order', () => {
+    const items = [
+      line({ productName: 'SOFIYA SET', grade: 'REJ', printSide: 'left' }),
+      line({ productName: 'BIG STERLING SET', grade: 'FOURTH', printSide: 'left' }),
+      line({ productName: 'ANGLO - P', grade: 'S.UT', printSide: 'left' }),
+      line({ productName: 'SOFIYA SET', grade: 'UT', printSide: 'left' }),
+      line({ productName: 'BIG STERLING SET', grade: 'UT', printSide: 'left' }),
+      line({ productName: '18" ORISSA PAN', grade: 'REJ', printSide: 'left' }),
+    ];
+    const named = buildOrderNote(orderOf(items), undefined, GRADES).named;
+    expect(named.map((l) => `${l.subProduct} ${l.grade}`)).toEqual([
+      'BIG STERLING SET UT', 'SOFIYA SET UT', 'ANGLO - P S.UT', '18" ORISSA PAN REJ', 'SOFIYA SET REJ', 'BIG STERLING SET FOURTH',
+    ]);
+  });
+
+  it('keeps the coded products in name order and lists each one\'s codes by grade, then name', () => {
+    const code = (productName: string, categoryName: string, grade: string) =>
+      line({ productName, categoryName, grade, printSide: 'right' });
+    const items = [
+      code('41', 'ONE PIECE BASIN', 'REJ'), code('381', 'ONE PIECE BASIN', 'UT'), code('41', 'ONE PIECE BASIN', 'UT'),
+      code('41', 'ONE PIECE BASIN', 'S.UT'), code('101', 'ONE PIECE TOILET', 'S.UT'), code('101 JET', 'ONE PIECE TOILET', 'UT'),
+      code('101', 'ONE PIECE TOILET', 'UT'),
+    ];
+    const coded = buildOrderNote(orderOf(items), undefined, GRADES).coded;
+    expect(coded.map((g) => g.product)).toEqual(['ONE PIECE BASIN', 'ONE PIECE TOILET']);
+    expect(coded[0]!.lines.map((l) => `${l.subProduct} ${l.grade}`)).toEqual(['41 UT', '381 UT', '41 S.UT', '41 REJ']);
+    expect(coded[1]!.lines.map((l) => `${l.subProduct} ${l.grade}`)).toEqual(['101 UT', '101 JET UT', '101 S.UT']);
+  });
+
+  it('sorts by name alone when no grade list is given, as before', () => {
+    const items = [line({ productName: 'B', grade: 'UT', printSide: 'left' }), line({ productName: 'A', grade: 'REJ', printSide: 'left' })];
+    expect(buildOrderNote(orderOf(items)).named.map((l) => l.subProduct)).toEqual(['A', 'B']);
+  });
+});
+
+describe('each grade starts its own line of codes (owner, 2026-11-20)', () => {
+  it('ends a line at a grade change inside a product, and keeps full lines of one grade', () => {
+    const GRADES = ['UT', 'S.UT', 'REJ'];
+    const code = (productName: string, grade: string) =>
+      line({ productName, categoryName: 'ONE PIECE BASIN', grade, printSide: 'right' });
+    const items = [
+      code('41', 'UT'), code('381', 'UT'), code('41', 'S.UT'), code('381', 'S.UT'),
+      code('41', 'REJ'), code('42', 'REJ'), code('43', 'REJ'), code('44', 'REJ'),
+    ];
+    const pages = paginateOrderNote(buildOrderNote(orderOf(items), undefined, GRADES), 'dispatch');
+    const rows = pages[0]!.right.flat().filter((slot) => slot.kind === 'row');
+    // A codes-only page sets seven to a line, so only the grade change ends the first two.
+    expect(rows.map((row) => row.lines.map((l) => `${l.subProduct} ${l.grade}`))).toEqual([
+      ['41 UT', '381 UT'],
+      ['41 S.UT', '381 S.UT'],
+      ['41 REJ', '42 REJ', '43 REJ', '44 REJ'],
+    ]);
+    for (const row of rows) expect(new Set(row.lines.map((l) => l.grade)).size).toBe(1);
   });
 });

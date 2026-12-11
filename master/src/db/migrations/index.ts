@@ -68,6 +68,10 @@ import * as noticeSellToday from './20261018000000_notice_sell_today.js';
 import * as todoList from './20261019000000_todo_list.js';
 import * as noteColumns from './20261025000000_note_columns.js';
 import * as variantBlankLabel from './20261105000000_variant_blank_label.js';
+import * as subProductCodeColoursPrintSide from './20261116000000_sub_product_code_colours_print_side.js';
+import * as noteDealerAndGradeSize from './20261118000000_note_dealer_and_grade_size.js';
+import * as releaseReset159 from './20261119000000_release_reset_1_5_9.js';
+import * as releaseResetConfirmedByText from './20261119000001_release_reset_confirmed_by_text.js';
 
 export interface Migration {
   name: string;
@@ -320,6 +324,29 @@ export const migrations: Migration[] = [
   {
     name: '20261105000000_variant_blank_label',
     ...variantBlankLabel,
+  },
+  // 2026-11-16: variants come off the sub product — code, weight, colours and
+  // print side move onto `products`, backfilled; the old table stays dormant.
+  {
+    name: '20261116000000_sub_product_code_colours_print_side',
+    ...subProductCodeColoursPrintSide,
+  },
+  // 2026-11-18: a note's dealer code and grade text size per order, and a sub
+  // product's default packaging.
+  {
+    name: '20261118000000_note_dealer_and_grade_size',
+    ...noteDealerAndGradeSize,
+  },
+  // 2026-11-19: 1.5.9's one-time reset marker. Adds a table and a pending row; the deletion
+  // itself waits for an administrator's confirmation (`release-reset.service.ts`).
+  {
+    name: '20261119000000_release_reset_1_5_9',
+    ...releaseReset159,
+  },
+  // 2026-11-19: the confirming user's id is text, not a UUID.
+  {
+    name: '20261119000001_release_reset_confirmed_by_text',
+    ...releaseResetConfirmedByText,
   },
 ];
 

@@ -33,11 +33,10 @@ import {
 } from '@orderbook/ui';
 
 import { api } from '../api';
+import { SectionBackup } from '../components/SectionBackup';
 import { catalogueTransport, optionListTransport } from '../transports';
 
-import { PhotoImportScreen } from './PhotoImportScreen';
-
-export type ProductsPage = 'sub' | 'main' | 'brands' | 'photos';
+export type ProductsPage = 'sub' | 'main' | 'brands';
 
 interface Props {
   page: ProductsPage;
@@ -132,6 +131,7 @@ export function ProductsScreen({
           transport={catalogueTransport}
           revision={catalogueRevision + importBump}
           onImported={() => setImportBump((current) => current + 1)}
+          tools={<SectionBackup section="products" permissions={permissions} />}
           focus={focus}
           onEditProduct={onEditProduct}
         />
@@ -167,11 +167,6 @@ export function ProductsScreen({
           revision={catalogueRevision + importBump}
         />
       </Activity>
-      {permissions.includes('products.edit') && (
-        <Activity mode={page === 'photos' ? 'visible' : 'hidden'}>
-          <PhotoImportScreen products={products} />
-        </Activity>
-      )}
       <Activity mode={page === 'brands' ? 'visible' : 'hidden'}>
         <BrandsScreen
           permissions={permissions}

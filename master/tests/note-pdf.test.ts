@@ -20,9 +20,9 @@ let nextId = 0;
 function line(overrides: Partial<LineItem>): LineItem {
   nextId += 1;
   return {
-    id: `LI${nextId}`, tenantId: 't', parentType: 'lead', parentId: 'LD1', productId: `P${nextId}`, variantId: `V${nextId}`,
+    id: `LI${nextId}`, tenantId: 't', parentType: 'lead', parentId: 'LD1', productId: `P${nextId}`, variantId: null,
     productName: `Model ${nextId}`, categoryName: 'Wash basin', categoryCode: 'WB', brandName: null, alias: null, code: null,
-    variantLabel: null, colour: null, size: null, weightKg: 2, packaging: 'Box', grade: 'Std', sequence: nextId,
+    variantLabel: null, colour: null, printSide: null, size: null, weightKg: 2, packaging: 'Box', grade: 'Std', sequence: nextId,
     fromPartyVariant: false, imagePath: null, notes: null, quantity: 4, lineWeightKg: 8,
     createdAt: '2026-09-29T00:00:00.000Z', updatedAt: '2026-09-29T00:00:00.000Z',
     ...overrides,
@@ -82,8 +82,26 @@ describe('the pending order PDF — what is on the sheets', () => {
     expect(last).toContain('End of list · 160 items');
     expect(last).toContain('NOTES');
     expect(last).toContain('Handle with care');
-    // Nobody signs this one.
-    expect(words(plans)).not.toMatch(/SUPERVISOR|LOADED BY|CHECKED BY|FILLED BY|VEHICLE/i);
+    // The signature row is drawn, and only on the last sheet (owner, 2026-11-18).
+    expect(last.join(' ')).toMatch(/SUPERVISOR/);
+    expect(last).toContain('LOADED BY');
+    expect(last).toContain('CHECKED BY');
+    expect(first).not.toContain('SUPERVISOR');
+    // Nothing on this sheet is a vehicle: the Dispatch note closes the job out.
+    expect(words(plans)).not.toMatch(/VEHICLE/i);
+  });
+
+  it("prints the record's creator on the Supervisor line, automatically", () => {
+    // "Supervisor name is not visible in any PDF" (owner, 2026-11-18): the name
+    // is printed rather than left for a signature, and it is the creator's.
+    // Through `leadNotePdf`, as the route builds it, so this covers the wire too.
+    const withCreator = leadNotePdf(lead([line({ productName: '111' })], { createdByName: 'Riya Shah' }), PARTY, 'Swisware Ceramics', PRINTED);
+    expect(words(planNotePdf(withCreator, measure))).toContain('Riya Shah');
+
+    // A record whose creator is unknown still prints the line, just empty.
+    const anonymous = words(planNotePdf(order(4, 8), measure));
+    expect(anonymous).toContain('SUPERVISOR');
+    expect(anonymous).not.toContain('Riya Shah');
   });
 
   it('puts every line on the sheets once, in the notes’ own page split', () => {
@@ -229,7 +247,15 @@ describe('the pending order PDF — captions stay in their cells', () => {
     // Products of one or two codes get no group header: each cell carries its own caption.
     const items: LineItem[] = [];
     for (let i = 0; i < 40; i += 1) {
-      items.push(line({ productName: String(900 + i), categoryName: `One piece toilet ${i}"`, size: 'L-27, B-14, H-27, extra long size text' }));
+      // The long caption used to be the size, which the sheet no longer prints
+      // (owner, 2026-11-18). The caption is the product, so the product is what
+      // has to be long enough to wrap — the cell rule under test is unchanged.
+      items.push(
+        line({
+          productName: String(900 + i),
+          categoryName: `One piece toilet with a long extended product name ${i}"`,
+        }),
+      );
     }
     const input = leadNotePdf(lead(items), PARTY, 'Swisware Ceramics', PRINTED);
     const plans = planNotePdf(input, measure);

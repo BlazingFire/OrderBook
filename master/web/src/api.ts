@@ -40,6 +40,8 @@ import type {
   BackupJobStatus,
   BackupManifest,
   BackupRestorePreview,
+  SectionBackupName,
+  SectionRestoreResult,
   BinCounts,
   BinEntry,
   BinRestoreResult,
@@ -147,6 +149,9 @@ import type {
   FreshStartResult,
   FreshStartSummary,
   OrdersClearResult,
+  ReleaseResetConfirmInput,
+  ReleaseResetResult,
+  ReleaseResetStatus,
   PartyDeletePreview,
 } from '@orderbook/shared';
 import { MASTER_KEY_TOKEN_HEADER, reportQueryParams } from '@orderbook/shared';
@@ -625,6 +630,13 @@ export const api = {
 
   exportStorage: (passphrase: string) =>
     requestBlob('/api/storage/export', { scope: 'whole', passphrase }),
+  backupSection: (section: SectionBackupName) => requestBlob(`/api/storage/section/${section}/backup`, {}),
+  restoreSection: (section: SectionBackupName, file: File, apply: boolean) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('apply', String(apply));
+    return requestForm<SectionRestoreResult>(`/api/storage/section/${section}/restore`, form);
+  },
   previewRestoreStorage: (file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -817,10 +829,10 @@ export const api = {
    * against whatever an Office panel changed in the meantime — the same
    * envelope the Office's own `updateParty` sends.
    */
-  updateParty: (id: string, input: PartyInput & { baseFieldHlc?: Record<string, string> }) =>
+  updateParty: (id: string, input: Partial<PartyInput> & { baseFieldHlc?: Record<string, string> }) =>
     request<Party>(`/api/parties/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
   createProduct: (input: ProductInput) => post<Product>('/api/products', input),
-  updateProduct: (id: string, input: ProductInput) =>
+  updateProduct: (id: string, input: Partial<ProductInput>) =>
     request<Product>(`/api/products/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
   /** One page of the catalogue; `limit` is clamped by the server (2000 at most). */
   listProducts: (query: ProductListQuery, signal?: AbortSignal) => {
@@ -890,7 +902,7 @@ export const api = {
   uploadProductImage: (
     productId: string,
     file: Blob,
-    /** Null keeps the whole picture: the bulk photo import has no crop editor. */
+    /** Null keeps the whole picture, for an upload with no crop editor. */
     crop: {
       cropX: number;
       cropY: number;
@@ -1153,6 +1165,12 @@ export const api = {
     ),
   partyDeletePreview: (id: string) =>
     request<PartyDeletePreview>(`/api/parties/${id}/delete-preview`),
+
+  // --- 1.5.9's one-time reset (shared/src/domain/release-reset.ts) -----------
+
+  releaseResetStatus: () => request<ReleaseResetStatus>('/api/release-reset'),
+  confirmReleaseReset: (input: ReleaseResetConfirmInput) =>
+    post<ReleaseResetResult>('/api/release-reset/confirm', input),
 
   // --- Delete data (shared/src/domain/data-reset.ts) ------------------------
 

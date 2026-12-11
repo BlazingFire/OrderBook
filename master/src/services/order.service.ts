@@ -7,6 +7,8 @@
  */
 
 import {
+  cleanDealerCode,
+  cleanGradeSize,
   cleanNoteColumns,
   colourLabeller,
   fieldFor,
@@ -148,6 +150,8 @@ export async function orderPdf(
       colourLabeller(colours),
       order.noteColumns ?? undefined,
       await getSetting(actor.tenantId, 'notes.defaultBold'),
+      // The Grade list in its order: the PDF sorts its lines grade first, as the screen does.
+      (await customFieldRepo.listOptionsForKey(actor.tenantId, 'line.grade')).map((grade) => grade.value),
     ),
   );
   // `PO/2026-27/00042` → `final-order-PO-2026-27-00042.pdf`: a slash cannot be in a file name.
@@ -220,6 +224,10 @@ export async function convertLead(
         dispatchAddressLabel: input.dispatchAddressLabel ?? null,
         expectedDispatchDate: input.expectedDispatchDate ?? null,
         notes: null,
+        // The order's own note settings follow it: they override the party's and the company's.
+        noteColumns: lead.noteColumns ?? null,
+        dealerCode: lead.dealerCode ?? null,
+        noteGradeSize: lead.noteGradeSize ?? null,
         customFields: {},
         sourcePanelId: actor.actorType === 'office_panel' ? actor.actorId : null,
         createdByUserId: actorUserId(actor),
@@ -354,6 +362,16 @@ export async function updateOrder(
     const cleaned = cleanNoteColumns(input.noteColumns);
     if ('errorKey' in cleaned) throw new ValidationError(cleaned.errorKey);
     patch.note_columns = cleaned.value === null ? null : JSON.stringify(cleaned.value);
+  }
+
+  if (input.dealerCode !== undefined) {
+    patch.dealer_code = cleanDealerCode(input.dealerCode);
+  }
+
+  if (input.noteGradeSize !== undefined) {
+    const cleaned = cleanGradeSize(input.noteGradeSize);
+    if ('errorKey' in cleaned) throw new ValidationError(cleaned.errorKey);
+    patch.note_grade_size = cleaned.value;
   }
 
   const fields = Object.keys(patch).map((column) => fieldFor(ORDER_COLUMNS, column));
@@ -563,7 +581,7 @@ export async function dispatchOrder(
         parentType: 'order',
         parentId: input.orderId,
         kind: 'system',
-        message: 'Dispatched',
+        message: input.note?.trim() ? `Dispatched: ${input.note.trim()}` : 'Dispatched',
         fromStageId: from.id,
         toStageId: dispatched.id,
         actorUserId: actorUserId(actor),

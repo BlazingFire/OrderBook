@@ -20,11 +20,16 @@ import { OrderNote, type OrderNoteProps } from './OrderNote.js';
 export function noteSheetProps(document: NoteDocument, kind: NoteKind, printedAt: Date): OrderNoteProps {
   const { model } = document;
   return {
-    pages: paginateOrderNote(model, kind, { notes: document.notes }),
+    pages: paginateOrderNote(model, kind, { notes: document.notes, gradeSize: document.gradeSize }),
     kind,
     header: document.header,
     party: document.party,
     partyName: document.partyName,
+    // Frozen with the job like everything else here; leaving these out printed a printroom sheet
+    // with no dealer line and an empty Supervisor line while the panels' own notes showed both.
+    dealerCode: document.dealerCode ?? undefined,
+    createdByName: document.createdByName ?? undefined,
+    gradeSize: document.gradeSize,
     vehicleNumber: document.vehicleNumber ?? '',
     notes: document.notes ?? null,
     totalQuantity: model.totalQuantity,

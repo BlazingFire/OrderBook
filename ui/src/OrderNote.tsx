@@ -13,6 +13,8 @@ import {
   namedRowHeight,
   noteBrandCode,
   noteCellCaption,
+  noteCodedRowHeight,
+  noteCodeNameSize,
   noteFigure,
   noteRange,
   noteStamp,
@@ -41,7 +43,6 @@ const LAYOUT_VARS = {
   '--note-notes': `${NOTE_LAYOUT.notes}px`,
   '--note-column-label': `${NOTE_LAYOUT.columnLabel}px`,
   '--note-row-coded': `${NOTE_LAYOUT.rowCoded}px`,
-  '--note-row-coded-labelled': `${NOTE_LAYOUT.rowCodedLabelled}px`,
   '--note-group-header': `${NOTE_LAYOUT.groupHeader}px`,
 } as CSSProperties;
 
@@ -52,6 +53,15 @@ export interface OrderNoteProps {
   header: NoteHeader;
   party: NotePartyHeader | null;
   partyName: string;
+  /**
+   * The dealer code the header prints: the order's own override, else the
+   * party's `partyCode`. Null/absent prints no dealer line.
+   */
+  dealerCode?: string | null;
+  /** The account that created the record, printed at the foot. Absent prints nothing. */
+  createdByName?: string | null;
+  /** The grade's text size in pixels (`notes.gradeSize`, or this order's own). */
+  gradeSize?: number;
   vehicleNumber: string;
   /** The record's notes, printed on the last page; blank lines to write on when empty. */
   notes: string | null;
@@ -133,13 +143,25 @@ function DispatchCell({ line, caption, show }: { line: NoteLine; caption: string
     <div className="ob-note-cell ob-note-cell--dispatch">
       {caption !== null && <div className="ob-note-cell-product">{caption}</div>}
       <div className="ob-note-cell-line">
-        <span className="ob-note-cell-name">{line.subProduct}</span>
+        {/* The whole name, wrapping as it needs: the row was planned tall enough (`codedRowHeight`). */}
+        <span className="ob-note-cell-name" style={{ fontSize: noteCodeNameSize(line.subProduct) }}>
+          {line.subProduct}
+        </span>
+        {/* A real space before each part: without one, "PADESTAL", "White" and "NA" read as one unbreakable word. */}
         {/* A code with no colour shows a dash, as the design does. */}
-        {show.colour && <span className="ob-note-cell-tone">{line.colour ?? '—'}</span>}
+        {show.colour && (
+          <>
+            {' '}
+            <span className="ob-note-cell-tone">{line.colour ?? '—'}</span>
+          </>
+        )}
         {brand && (
-          <span className="ob-note-cell-brand" title={line.brand ?? undefined}>
-            {brand}
-          </span>
+          <>
+            {' '}
+            <span className="ob-note-cell-brand" title={line.brand ?? undefined}>
+              {brand}
+            </span>
+          </>
         )}
       </div>
       <div className="ob-note-cell-detail">
@@ -166,7 +188,7 @@ function CodedSlot({ slot, show, kind }: { slot: NoteSlot; show: NoteColumns; ki
     );
   }
   return (
-    <div className={`ob-note-coderow${slot.labelled || slot.sized ? ' ob-note-coderow--labelled' : ''}`}>
+    <div className="ob-note-coderow" style={{ minHeight: noteCodedRowHeight(slot) }}>
       {slot.lines.map((line) => {
         const caption = noteCellCaption(slot, line);
         return kind === 'dispatch' ? (
@@ -256,6 +278,8 @@ function Header({ props, page }: { props: OrderNoteProps; page: NotePage }) {
   const filling = kind === 'filling';
   const title = filling ? t('orderNote.filling') : t('orderNote.dispatch');
   const printed = stamp(props.printedAt);
+  // The order's own dealer code wins over the party's; either may be absent.
+  const showDealer = props.dealerCode?.trim() || party?.partyCode || null;
 
   if (!page.isFirst) {
     return (
@@ -289,10 +313,10 @@ function Header({ props, page }: { props: OrderNoteProps; page: NotePage }) {
       <div style={{ minWidth: 0 }}>
         <div className="ob-note-party ob-note-clip">{partyName}</div>
         {meta && <div className="ob-note-party-meta ob-note-clip">{meta}</div>}
-        {party?.partyCode && (
+        {showDealer && (
           <span className="ob-note-dealer">
             <span className="ob-note-eyebrow">{t('orderNote.dealer')}</span>
-            <span className="ob-note-dealer-code">{party.partyCode}</span>
+            <span className="ob-note-dealer-code">{showDealer}</span>
           </span>
         )}
       </div>
@@ -325,6 +349,15 @@ function Sheet({ props, page }: { props: OrderNoteProps; page: NotePage }) {
   const signatures = filling
     ? [t('orderNote.signFilledBy'), t('orderNote.signCheckedBy'), t('orderNote.signStoreInCharge')]
     : [t('orderNote.signSupervisor'), t('orderNote.signLoadedBy'), t('orderNote.signCheckedBy')];
+  /**
+   * The name already on the sheet, by signature slot. The Dispatch note's
+   * Supervisor line carries the record's creator, printed automatically rather
+   * than left for a signature (owner, 2026-11-18) — the same name the PDF
+   * prints, so the preview and the paper agree.
+   */
+  const signNames: Record<string, string | null> = filling
+    ? { [t('orderNote.signFilledBy')]: props.createdByName ?? null }
+    : { [t('orderNote.signSupervisor')]: props.createdByName ?? null };
 
   return (
     <section className={`ob-note-page ob-note-${props.kind}`}>
@@ -334,7 +367,7 @@ function Sheet({ props, page }: { props: OrderNoteProps; page: NotePage }) {
         {hasLeft && (
           <div
             className={`ob-note-half ob-note-half--left${hasRight ? '' : ' ob-note-half--only'}`}
-            style={{ flex: `1 1 ${page.wideLeft ? '100%' : '58%'}` }}
+            style={{ flex: `1 1 ${page.wideLeft ? '100%' : '50%'}` }}
           >
             <div className="ob-note-caption">
               <span>{t('orderNote.productLines')}</span>
@@ -364,7 +397,7 @@ function Sheet({ props, page }: { props: OrderNoteProps; page: NotePage }) {
           <div
             className={`ob-note-half ob-note-half--right${hasLeft ? '' : ' ob-note-half--only'}`}
             style={{
-              flex: `1 1 ${page.wideRight ? '100%' : '42%'}`,
+              flex: `1 1 ${page.wideRight ? '100%' : '50%'}`,
               '--note-codes-per-row': page.wideRight ? NOTE_LAYOUT.codesPerRowWide : NOTE_LAYOUT.codesPerRow,
             } as CSSProperties}
           >
@@ -398,14 +431,20 @@ function Sheet({ props, page }: { props: OrderNoteProps; page: NotePage }) {
         </div>
       )}
       {page.isLast && (
-        <div className="ob-note-sign">
-          {signatures.map((label) => (
-            <div className="ob-note-sign-slot" key={label}>
-              <div className="ob-note-sign-line" />
-              <div className="ob-note-eyebrow">{label}</div>
-            </div>
-          ))}
-        </div>
+        <>
+          <div className="ob-note-sign">
+            {signatures.map((label) => (
+              <div className="ob-note-sign-slot" key={label}>
+                {signNames[label] ? (
+                  <div className="ob-note-sign-name">{signNames[label]}</div>
+                ) : (
+                  <div className="ob-note-sign-line" />
+                )}
+                <div className="ob-note-eyebrow">{label}</div>
+              </div>
+            ))}
+          </div>
+        </>
       )}
       {filling && <Strip props={props} page={page} position="bottom" />}
     </section>
@@ -413,8 +452,12 @@ function Sheet({ props, page }: { props: OrderNoteProps; page: NotePage }) {
 }
 
 export function OrderNote(props: OrderNoteProps) {
+  // The company's (or this order's) grade size, as the one number the sheet reads.
+  const vars = props.gradeSize
+    ? ({ ...LAYOUT_VARS, '--note-grade-size': `${props.gradeSize}px` } as CSSProperties)
+    : LAYOUT_VARS;
   return (
-    <div className={props.bold === false ? 'ob-note-scope' : 'ob-note-scope ob-note--bold'} style={LAYOUT_VARS}>
+    <div className={props.bold === false ? 'ob-note-scope' : 'ob-note-scope ob-note--bold'} style={vars}>
       {props.pages.map((page) => (
         <Sheet key={page.pageNo} props={props} page={page} />
       ))}

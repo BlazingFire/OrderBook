@@ -22,6 +22,7 @@ import {
   namedRowHeight,
   noteBrandCode,
   noteCellCaption,
+  noteCodeNameSize,
   noteCodedRowHeight,
   noteFigure,
   noteRange,
@@ -103,6 +104,13 @@ export interface NotePdfInput {
   columns?: NoteColumns;
   /** The company switch (notes.defaultBold): regular faces when false. */
   bold?: boolean;
+  /**
+   * The account that created the record. Printed at the Supervisor signature
+   * line — the owner's answer to "supervisor name is not visible in any PDF"
+   * (2026-11-18): the line is filled in automatically rather than left blank
+   * for someone to sign.
+   */
+  createdByName?: string | null;
 }
 
 const INK = '#10161a';
@@ -348,7 +356,8 @@ function planPage(input: NotePdfInput, data: NotePage, measure: Measure): PdfOp[
   let rightX = PAD_X;
   let rightW = CONTENT_W;
   if (hasLeft && hasRight) {
-    const basis = data.wideLeft ? 1 : 0.58;
+    // Half and half (owner, 2026-11-20), as the sheet's flex basis.
+    const basis = data.wideLeft ? 1 : 0.5;
     const total = CONTENT_W - 1;
     const leftBox = total * basis;
     const rightBox = total - leftBox;
@@ -386,6 +395,39 @@ function planPage(input: NotePdfInput, data: NotePage, measure: Measure): PdfOp[
       page.line(PAD_X, top + 62, right, top + 62, '#98a3a9', 1, true);
     }
   }
+
+  // ---- Signatures -----------------------------------------------------------
+  //
+  // The screen has always drawn this row; the PDF never did, so "Supervisor" was
+  // on no printed sheet at all (owner, 2026-11-18). It now draws the same three
+  // slots as the screen, and fills the Supervisor line with the account that
+  // created the record, so the name is on the sheet rather than written on.
+  // The room comes from `paginateOrderNote`'s `L.signature` reservation.
+  if (last) {
+    // `bodyBottom` already has the notes block taken off it, so the signature row
+    // starts at the page's floor — not at `bodyBottom + notesH`, which drew it
+    // past the sheet (the test caught it at 1150 of 1123).
+    const rowTop = PAGE_H - PAD_BOTTOM - L.signature;
+    const slotW = (CONTENT_W - 2 * 26) / 3;
+    const slots = [
+      t('en', 'orderNote.signSupervisor'),
+      t('en', 'orderNote.signLoadedBy'),
+      t('en', 'orderNote.signCheckedBy'),
+    ];
+    slots.forEach((label, index) => {
+      const x = PAD_X + index * (slotW + 26);
+      // The line and its label sit at the foot of the reserved row, as the CSS flex does (`align-items: flex-end`).
+      const lineY = rowTop + L.signature - 26;
+      page.line(x, lineY, x + slotW, lineY, INK, 1);
+      page.text(x, lineY + 4, caps(label), 'bold', 7.5, MUTED, 0.9);
+      // Only the Supervisor slot has a name to print; the other two are signed by hand.
+      if (index === 0 && input.createdByName?.trim()) {
+        // 18 px on a 22 px line, as the sheet (owner, 2026-11-20).
+        page.text(x, centred(lineY - 23, 22, 18, 'body'), clip(measure, input.createdByName.trim(), 'body', 18, slotW - 2), 'body', 18, INK);
+      }
+    });
+  }
+
   return page.ops;
 }
 
@@ -490,11 +532,11 @@ function planCoded(
         const h = L.groupHeader;
         const cont = slot.continued ? t('en', 'orderNote.groupContinued') : '';
         const contW = cont ? measure(cont, 'body', 7) + 3 : 0;
-        const lines = wrap(measure, caps(slot.product), face, 9.5, colW - contW, 2, 0.29);
+        const lines = wrap(measure, caps(slot.product), face, 10, colW - contW, 2, 0.3);
         const base = y + h - 3 - lines.length * 11;
-        lines.forEach((value, i) => page.text(x, centred(base + i * 11, 11, 9.5, face), value, face, 9.5, INK, 0.29));
+        lines.forEach((value, i) => page.text(x, centred(base + i * 11, 11, 10, face), value, face, 10, INK, 0.3));
         if (cont) {
-          const lastW = measure(lines.at(-1) ?? '', face, 9.5, 0.29);
+          const lastW = measure(lines.at(-1) ?? '', face, 10, 0.3);
           page.text(x + lastW + 3, centred(y + h - 3 - 11, 11, 7, 'body') + 1, cont, 'body', 7, MUTED);
         }
         page.line(x, y + h - 0.5, x + colW, y + h - 0.5, INK, 1);
@@ -510,27 +552,35 @@ function planCoded(
         const caption = noteCellCaption(slot, line);
         const productLines = caption !== null ? wrap(measure, caps(caption), face, 8, cellW, 2, 0.64) : [];
         // First line: the code, its colour and its brand, on one baseline; the colour (and brand) drop to a
-        // line of their own when the three do not fit, as the sheet's flex line wraps.
+        // line of their own when the three do not fit, as the sheet's text wraps. The code is never cut: a long
+        // one prints smaller and wraps onto as many lines as it needs, which the row was planned for.
         const brand = line.brand ? noteBrandCode(line.brand) : '';
         const brandW = brand ? measure(brand, 'mono', 7.5, 0.45) : 0;
-        const code = clip(measure, line.subProduct, 'bold', 14, cellW - (brandW ? brandW + 4 : 0));
-        const codeW = measure(code, 'bold', 14);
+        const size = noteCodeNameSize(line.subProduct);
+        const codeLines = wrap(measure, line.subProduct, 'bold', size, cellW, 99);
+        const code = codeLines.at(-1) ?? '';
+        const codeW = measure(code, 'bold', size);
         const fullColour = show.colour ? (line.colour ?? '—') : null;
         const colourW = fullColour ? measure(fullColour, 'body', 10) : 0;
         const oneLine = codeW + (fullColour ? 4 + colourW : 0) + (brand ? 4 + brandW : 0) <= cellW;
         const colour = fullColour && !oneLine ? clip(measure, fullColour, 'body', 10, cellW - (brand ? brandW + 4 : 0)) : fullColour;
-        const contentH = productLines.length * 10 + 16 + (fullColour && !oneLine ? 12 : 0) + 3 + 16;
+        const contentH = productLines.length * 10 + codeLines.length * 16 + (fullColour && !oneLine ? 12 : 0) + 3 + 16;
         let cy = y + (h - 1 - contentH) / 2;
         productLines.forEach((value) => {
           page.textCentre(middle, centred(cy, 10, 8, face), value, face, 8, SOFT, 0.64);
           cy += 10;
         });
-        const baseline = cy + (16 - LINE_BOX.bold * 14) / 2 + ASCENT.bold * 14;
-        const onBaseline = (font: PdfFont, size: number): number => baseline - ASCENT[font] * size;
+        // Every line of the code but its last, centred; the last shares its baseline with the colour and brand.
+        codeLines.slice(0, -1).forEach((value) => {
+          page.text(middle - measure(value, 'bold', size) / 2, centred(cy, 16, size, 'bold'), value, 'bold', size, INK);
+          cy += 16;
+        });
+        const baseline = cy + (16 - LINE_BOX.bold * size) / 2 + ASCENT.bold * size;
+        const onBaseline = (font: PdfFont, at: number): number => baseline - ASCENT[font] * at;
         if (oneLine) {
           const rowW = codeW + (fullColour ? 4 + colourW : 0) + (brand ? 4 + brandW : 0);
           let lx = middle - rowW / 2;
-          page.text(lx, onBaseline('bold', 14), code, 'bold', 14, INK);
+          page.text(lx, onBaseline('bold', size), code, 'bold', size, INK);
           lx += codeW + 4;
           if (fullColour) {
             page.text(lx, onBaseline('body', 10), fullColour, 'body', 10, ROW_TEXT);
@@ -541,7 +591,7 @@ function planCoded(
         } else {
           const rowW = codeW + (brand && !colour ? 4 + brandW : 0);
           const lx = middle - rowW / 2;
-          page.text(lx, onBaseline('bold', 14), code, 'bold', 14, INK);
+          page.text(lx, onBaseline('bold', size), code, 'bold', size, INK);
           if (brand && !colour) page.text(lx + codeW + 4, onBaseline('mono', 7.5), brand, 'mono', 7.5, SOFT, 0.45);
           cy += 16;
           if (colour) {
