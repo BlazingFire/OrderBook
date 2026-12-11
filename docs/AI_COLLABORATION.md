@@ -222,6 +222,12 @@ tables with that project's layout and keep the rules in §1–§6 unchanged.*
 Newest first. Each entry records what an agent changed on the repo and what
 was verified, so the next agent can trust the state without re-auditing.
 
+### 2026-12-11 - Delete all orders merged onto 1.5.13 (Claude Opus 5.5 via Claude Code, main)
+
+- **What changed:** the Delete all orders tool (Master → Delete data; written 2026-11-13 on this Mac, never pushed) merged with GitHub `main` at 1.5.13. It deletes every new and final order, binned ones included, with their lines, timeline, reservations, lead/order sync conflicts, connector links and order bell entries, and keeps parties, products, users and settings. Same gate as Start fresh (admin tier, `settings.manage`, password and `DELETE`). `POST /api/data-reset/orders` → `data-reset.service.ts#clearOrders`; Start fresh reuses its `eraseOrders` step. One `order_list.erased` activity row; `party_bulk` plus `resnapshotAll` tell every panel.
+- **Merge:** conflicts only in `master/web/src/api.ts` (imports, both kept) and this log. The test's "kept party takes a new order" step moved to the variant-free sub product shape. No migration since 1.5.9 adds a table that points at leads or orders, so `eraseOrders` is complete.
+- **Verified:** `npm run verify` exit 0 on macOS (arm64): 410 test files, 5,376 passed, 15 skipped; `data-delete.integration.test.ts` ran against the bundled PostgreSQL, both new cases included.
+
 ### 2026-11-30 - 1.5.13: printroom sheets print the Supervisor name (Claude Code, branch main)
 
 - **Ask (owner):** a customer's dispatch notes sent to the printroom printed an empty Supervisor line, while notes printed or saved as PDF from a panel showed the name. "Yes, fix it", then "Fix and release 1.5.13".
